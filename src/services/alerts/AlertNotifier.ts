@@ -14,8 +14,13 @@ const AUDIO_CRITICAL_THROTTLE_MS = 3200;
  * so the app needs zero external sound assets and runs 100% offline in Expo Go.
  */
 function buildClinicalChimeWavBytes(): Uint8Array {
-  const sampleRate = 22050;
-  const durationSec = 0.26;
+  const sampleRate = 22050;const beepCount = 3;
+  const beepDurationSec = 0.22; // Duración de cada pitido (220 ms)
+  const gapDurationSec = 0.12;  // Silencio entre pitidos (120 ms)
+  const cycleSec = beepDurationSec + gapDurationSec;
+  const durationSec = beepCount * beepDurationSec + (beepCount - 1) * gapDurationSec;
+
+
   const numSamples = Math.floor(sampleRate * durationSec);
   const dataSize = numSamples * 2;
   const buffer = new ArrayBuffer(44 + dataSize);
@@ -43,11 +48,21 @@ function buildClinicalChimeWavBytes(): Uint8Array {
 
   for (let i = 0; i < numSamples; i++) {
     const t = i / sampleRate;
-    const attack = Math.min(1, t / 0.015);
-    const release = Math.min(1, (durationSec - t) / 0.06);
-    const env = attack * release;
-    const tone = i < numSamples * 0.45 ? 880 : 1174.66;
-    const sample = Math.sin(2 * Math.PI * tone * t) * 0.42 * env;
+    const cycleIndex = Math.floor(t / cycleSec);
+    const localT = t - cycleIndex * cycleSec;
+
+    let sample = 0;
+    if (cycleIndex < beepCount && localT <= beepDurationSec) {
+      const attack = Math.min(1, localT / 0.012);
+      const release = Math.min(1, (beepDurationSec - localT) / 0.025);
+      const env = attack * release;
+
+      const tone = localT < beepDurationSec * 0.45 ? 880 : 1174.66;
+      const fundamental = Math.sin(2 * Math.PI * tone * localT) * 0.72;
+      const harmonic = Math.sin(2 * Math.PI * tone * 2 * localT) * 0.23;
+      sample = (fundamental + harmonic) * env;
+    }
+
     view.setInt16(44 + i * 2, Math.max(-32767, Math.min(32767, Math.round(sample * 32767))), true);
   }
 
@@ -70,13 +85,12 @@ class AlertNotifierImpl {
             playsInSilentMode: true,
             interruptionMode: 'mixWithOthers',
           });
-          const wavFile = new File(Paths.cache, 'kangaroo_clinical_alarm.wav');
-          if (!wavFile.exists) {
-            wavFile.create({ overwrite: true });
-            await wavFile.write(buildClinicalChimeWavBytes());
-          }
+          const wavFile = new File(Paths.cache, 'kangaroo_clinical_alarm_3x.wav');
+          wavFile.create({ overwrite: true });
+          await wavFile.write(buildClinicalChimeWavBytes());
+
           this.player = createAudioPlayer({ uri: wavFile.uri });
-          this.player.volume = 0.85;
+          this.player.volume = 1.0;
         } catch {
           this.player = null;
         }
@@ -85,7 +99,7 @@ class AlertNotifierImpl {
     await this.audioInitPromise;
   }
 
-  async notify(
+async notify(
     highestSeverity: AlertSeverity,
     options: { hapticsEnabled: boolean; audioEnabled: boolean }
   ): Promise<void> {
@@ -101,7 +115,10 @@ class AlertNotifierImpl {
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
             setTimeout(() => {
               void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            }, 170);
+            }, 340);
+            setTimeout(() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+            }, 680);
           } else {
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
           }

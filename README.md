@@ -211,10 +211,15 @@ Persiste la configuración del usuario en `@react-native-async-storage/async-sto
 
 ### 6.1 Requisitos y Comandos Principales
 - **Node.js** y **npm** instalados.
-- **Instalación de dependencias** (usar siempre `npx expo install` para garantizar compatibilidad con Expo SDK 58):
+- **Comandos** (usar siempre `npx expo install` para garantizar compatibilidad con Expo SDK 58):
   ```bash
   npm install
   npx expo install <nuevo-paquete>
+  npx expo start              # start the dev server
+  npx expo lint               # lint
+  npx tsc --noEmit            # typecheck
+  npx expo-doctor             # diagnose dependency and config issues
+  npx expo install --fix      # fix incompatible package versions
   ```
 - **Scripts disponibles (`package.json`)**:
   ```bash
@@ -222,6 +227,10 @@ Persiste la configuración del usuario en `@react-native-async-storage/async-sto
   npm run typecheck  # Verificación estricta de TypeScript (tsc --noEmit)
   npm run lint       # Linter de Expo / ESLint (expo lint)
   npx expo-doctor    # Diagnóstico de dependencias y configuración
+  ```
+- **Fresh Proyect**
+  ```bash
+  npm run reset-project
   ```
 
 ### 6.2 Convenciones y Reglas del Proyecto
