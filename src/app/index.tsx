@@ -1,98 +1,130 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { CriticalAlertBanner } from '@/components/monitor/CriticalAlertBanner';
+import { SimulationScenarioBar } from '@/components/monitor/SimulationScenarioBar';
+import { StatusTopBar } from '@/components/monitor/StatusTopBar';
+import { EcgOscilloscopeCard } from '@/components/vitals/EcgOscilloscopeCard';
+import { PulseCard } from '@/components/vitals/PulseCard';
+import { Spo2Card } from '@/components/vitals/Spo2Card';
+import { TemperatureCard } from '@/components/vitals/TemperatureCard';
+import { Spacing } from '@/constants/theme';
+import { useClinicalTheme } from '@/contexts/ThemeContext';
+import { useMedicalTelemetry } from '@/hooks/useMedicalTelemetry';
+import type { AlertParameter, AlertSeverity } from '@/types/alerts';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+export default function LiveMonitorScreen() {
+  const { colors } = useClinicalTheme();
+  const {
+    settings,
+    connectionStatus,
+    latestPacket,
+    temperatureReadings,
+    activeAlerts,
+    scenario,
+    ecgBuffer,
+    setMode,
+    setScenario,
+    setAudioEnabled,
+    reconnectNow,
+  } = useMedicalTelemetry();
+
+  const getHighestSeverity = (param: AlertParameter): AlertSeverity | undefined => {
+    const matches = activeAlerts.filter((a) => a.parameter === param);
+    if (matches.some((a) => a.severity === 'CRITICAL')) return 'CRITICAL';
+    if (matches.length > 0) return 'WARNING';
+    return undefined;
+  };
+
+  const vitals = latestPacket?.vitals;
+  const isOnline =
+    settings.mode === 'SIMULATION'
+      ? connectionStatus.state === 'SIMULATING'
+      : Boolean(latestPacket?.deviceStatus.isOnline && connectionStatus.state === 'CONNECTED');
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.bgCanvas }]}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}>
+        <StatusTopBar
+          mode={settings.mode}
+          connectionStatus={connectionStatus}
+          deviceStatus={latestPacket?.deviceStatus}
+          deviceId={latestPacket?.deviceId}
+          sequenceNumber={latestPacket?.sequenceNumber}
+          audioEnabled={settings.audioEnabled}
+          onToggleMode={setMode}
+          onToggleAudio={() => setAudioEnabled(!settings.audioEnabled)}
+          onReconnect={reconnectNow}
+        />
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+        <CriticalAlertBanner alerts={activeAlerts} />
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+        {/* ECG AD8232 — Gráfica de datos en tiempo real a 60 FPS */}
+        <EcgOscilloscopeCard
+          ecgBuffer={ecgBuffer}
+          leadOff={vitals?.ecg.leadOff ?? false}
+          peakMv={vitals?.ecg.peakMv ?? 0}
+          isOnline={isOnline}
+        />
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+{/* Pulso & Temperatura uno al lado del otro */}
+        <View style={styles.dualVitalsRow}>
+          <View style={styles.halfCard}>
+            <PulseCard
+              heartRateBpm={vitals?.heartRateBpm ?? 0}
+              plethIntensity={vitals?.plethIntensity ?? 0}
+              fingerDetected={vitals?.fingerDetected ?? false}
+              alertSeverity={getHighestSeverity('HEART_RATE')}
+            />
+          </View>
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+          <View style={styles.halfCard}>
+            <TemperatureCard
+              readings={temperatureReadings}
+              alertSeverity={getHighestSeverity('TEMPERATURE')}
+            />
+          </View>
+        </View>
+
+        {/* MAX30102 SpO₂ Preductal & Postductal — ancho completo con 2 barras */}
+        <Spo2Card
+          spo2={vitals?.spo2 ?? 0}
+          spo2Postductal={vitals?.spo2Postductal ?? vitals?.spo2 ?? 0}
+          plethIntensity={vitals?.plethIntensity ?? 0}
+          perfusionIndex={vitals?.perfusionIndex ?? 0}
+          heartRateBpm={vitals?.heartRateBpm ?? 72}
+          fingerDetected={vitals?.fingerDetected ?? false}
+          alertSeverity={getHighestSeverity('SPO2')}
+        />
+
+        {settings.mode === 'SIMULATION' && (
+          <SimulationScenarioBar activeScenario={scenario} onSelectScenario={setScenario} />
+        )}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  scrollContent: {
+    padding: Spacing.md,
+    gap: Spacing.md,
+    paddingBottom: Spacing.xxl,
+  },
+dualVitalsRow: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: Spacing.sm, // Espaciado más compacto (8px) para pantallas estrechas
+    alignItems: 'stretch',
+  },
+  halfCard: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+    flexBasis: 0, // Obliga a que ambos midan exactamente 50% sin importar su contenido
+    minWidth: 0,
   },
 });
